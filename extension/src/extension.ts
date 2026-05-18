@@ -11,7 +11,7 @@
  */
 
 import * as vscode from 'vscode';
-import type { AgentConfig, PersonalConfig, WebviewMessage, ExtensionMessage } from './types';
+import type { AgentConfig, ExtensionMessage, PersonalConfig, WebviewMessage } from './types';
 
 /** 設定ファイルの保存パス（ワークスペースルートからの相対パス） */
 const CONFIG_RELATIVE_PATH = '.vscode/ai-agent-config.json';
@@ -33,27 +33,46 @@ const SCHEMA_VERSION = '1.0.0';
  * VSCodeが拡張機能を読み込んだ時に1回だけ呼ばれる
  */
 export function activate(context: vscode.ExtensionContext): void {
+  // ============================================================
+  // Output Channel（VSCode の「出力」タブに表示）
+  // ============================================================
+  const out = vscode.window.createOutputChannel('AI Agent Config');
+  // activate() に到達したことを通知バーで即座に確認する（デバッグ用）
+  out.appendLine(`[${ts()}] activate() 開始 — extensionUri: ${context.extensionUri.fsPath}`);
+  out.show(true); // 出力タブを開く（フォーカスは奪わない）
+
+  /** タイムスタンプ付きログ出力ヘルパー */
+  function log(msg: string): void {
+    out.appendLine(`[${ts()}] ${msg}`);
+  }
+
   // WebviewPanel のシングルトン参照
   // 複数のパネルを開かせないために保持する
   let currentPanel: vscode.WebviewPanel | undefined;
 
   const disposable = vscode.commands.registerCommand('ai-agent-config.open', async () => {
+    log('コマンド ai-agent-config.open が呼ばれました');
+
     // ワークスペースが開かれているか確認
     const workspaceFolder = getWorkspaceFolder();
     if (!workspaceFolder) {
+      log('ERROR: ワークスペースフォルダが見つかりません');
       vscode.window.showErrorMessage(
         'AI Agent Config: フォルダを開いた状態で実行してください。'
       );
       return;
     }
+    log(`ワークスペース: ${workspaceFolder.uri.fsPath}`);
 
     // 既にパネルが開いている場合は前面に出す（重複防止）
     if (currentPanel) {
+      log('既存パネルを前面に表示します');
       currentPanel.reveal(vscode.ViewColumn.One);
       return;
     }
 
     // Webviewパネルを生成
+    log('WebviewPanel を作成します');
     currentPanel = vscode.window.createWebviewPanel(
       'aiAgentConfig',
       'AI Agent Config Generator',
@@ -68,13 +87,24 @@ export function activate(context: vscode.ExtensionContext): void {
         retainContextWhenHidden: true,
       }
     );
+    log('WebviewPanel 作成完了');
 
     // パネルのHTMLを設定
-    currentPanel.webview.html = getWebviewContent(currentPanel.webview, context.extensionUri);
+    try {
+      const html = getWebviewContent(currentPanel.webview, context.extensionUri);
+      currentPanel.webview.html = html;
+      log('webview.html 設定完了');
+    } catch (err) {
+      log(`ERROR: getWebviewContent 失敗 — ${err instanceof Error ? err.stack : String(err)}`);
+      currentPanel.dispose();
+      currentPanel = undefined;
+      return;
+    }
 
     // パネルが閉じられたときにシングルトン参照をクリア
     currentPanel.onDidDispose(
       () => {
+        log('WebviewPanel が閉じられました');
         currentPanel = undefined;
       },
       null,
@@ -82,35 +112,50 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     // Webview → Extension メッセージハンドラ
+    log('onDidReceiveMessage リスナーを登録します');
     currentPanel.webview.onDidReceiveMessage(
       async (message: WebviewMessage) => {
+        log(`Webview からメッセージ受信: type="${message.type}" — ペイロード: ${safeStringify(message)}`);
+
         if (!currentPanel) {
+          log('WARNING: currentPanel が undefined のためメッセージを無視します');
           return;
         }
 
-        switch (message.type) {
-          case 'ready':
-            // WebviewのVueアプリが起動したら既存設定を送信する
-            await handleReady(currentPanel, workspaceFolder.uri);
-            break;
+        try {
+          switch (message.type) {
+            case 'ready':
+              log('ready ハンドラを実行します');
+              await handleReady(currentPanel, workspaceFolder.uri, log);
+              break;
 
-          case 'save':
-            // 設定を保存する（生成は行わない）
-            await handleSave(currentPanel, workspaceFolder.uri, message.config, message.personal);
-            break;
+            case 'save':
+              log('save ハンドラを実行します');
+              await handleSave(currentPanel, workspaceFolder.uri, message.config, message.personal, false, log);
+              break;
 
-          case 'generate':
-            // 設定を保存してMDファイルを生成する
-            await handleGenerate(currentPanel, workspaceFolder.uri, message.config, message.personal, context.extensionUri);
-            break;
+            case 'generate':
+              log('generate ハンドラを実行します');
+              await handleGenerate(currentPanel, workspaceFolder.uri, message.config, message.personal, context.extensionUri, log);
+              break;
+
+            default:
+              log(`WARNING: 未知のメッセージタイプ: ${(message as {type: string}).type}`);
+          }
+        } catch (err) {
+          log(`ERROR: メッセージハンドラで予期しないエラー — ${err instanceof Error ? err.stack : String(err)}`);
+          currentPanel?.webview.postMessage({ type: 'error', message: String(err) } satisfies ExtensionMessage);
         }
       },
       null,
       context.subscriptions
     );
+    log('onDidReceiveMessage リスナー登録完了 — Webview の ready 待機中...');
   });
 
   context.subscriptions.push(disposable);
+  context.subscriptions.push(out);
+  log('activate() 完了');
 }
 
 /**
@@ -131,53 +176,70 @@ export function deactivate(): void {
  */
 async function handleReady(
   panel: vscode.WebviewPanel,
-  workspaceUri: vscode.Uri
+  workspaceUri: vscode.Uri,
+  log: (msg: string) => void
 ): Promise<void> {
+  log(`  既存設定を読み込み中: ${CONFIG_RELATIVE_PATH}`);
   const config = await readJsonFile<AgentConfig>(workspaceUri, CONFIG_RELATIVE_PATH);
-  const personal = await readJsonFile<PersonalConfig>(workspaceUri, PERSONAL_RELATIVE_PATH);
+  log(`  config 読み込み結果: ${config ? '既存設定あり' : 'なし（新規）'}`);
 
-  const message: ExtensionMessage = {
-    type: 'init',
-    config,
-    personal,
-  };
-  panel.webview.postMessage(message);
+  log(`  既存設定を読み込み中: ${PERSONAL_RELATIVE_PATH}`);
+  const personal = await readJsonFile<PersonalConfig>(workspaceUri, PERSONAL_RELATIVE_PATH);
+  log(`  personal 読み込み結果: ${personal ? '既存設定あり' : 'なし（新規）'}`);
+
+  const message: ExtensionMessage = { type: 'init', config, personal };
+  const sent = panel.webview.postMessage(message);
+  log(`  init メッセージを Webview に送信: ${JSON.stringify(sent)}`);
 }
 
 /**
  * 設定保存処理
  * config.json と personal.json を書き込み、.gitignore を更新する
+ * @param silent true の場合は saveResult を Webview に送信しない（handleGenerate から呼ぶ際に使用）
  */
 async function handleSave(
   panel: vscode.WebviewPanel,
   workspaceUri: vscode.Uri,
   config: AgentConfig,
-  personal: PersonalConfig
+  personal: PersonalConfig,
+  silent = false,
+  log: (msg: string) => void = () => undefined
 ): Promise<void> {
   try {
-    // スキーマバージョンを設定
+    log(`  schemaVersion を設定: ${SCHEMA_VERSION}`);
     config.schemaVersion = SCHEMA_VERSION;
     personal.schemaVersion = SCHEMA_VERSION;
 
-    // .vscode ディレクトリを作成（なければ）
+    log(`  ディレクトリ確保: .vscode`);
     await ensureDirectory(workspaceUri, '.vscode');
 
-    // 設定ファイルを書き込む
+    log(`  書き込み: ${CONFIG_RELATIVE_PATH}`);
     await writeJsonFile(workspaceUri, CONFIG_RELATIVE_PATH, config);
+    log(`  書き込み完了: ${CONFIG_RELATIVE_PATH}`);
+
+    log(`  書き込み: ${PERSONAL_RELATIVE_PATH}`);
     await writeJsonFile(workspaceUri, PERSONAL_RELATIVE_PATH, personal);
+    log(`  書き込み完了: ${PERSONAL_RELATIVE_PATH}`);
 
-    // 個人設定ファイルを .gitignore に追記する
+    log(`  .gitignore 更新`);
     await ensureGitignoreEntry(workspaceUri, GITIGNORE_ENTRY);
+    log(`  .gitignore 更新完了`);
 
-    const message: ExtensionMessage = {
-      type: 'saveResult',
-      success: true,
-      configPath: CONFIG_RELATIVE_PATH,
-      personalPath: PERSONAL_RELATIVE_PATH,
-    };
-    panel.webview.postMessage(message);
+    if (!silent) {
+      const message: ExtensionMessage = {
+        type: 'saveResult',
+        success: true,
+        configPath: CONFIG_RELATIVE_PATH,
+        personalPath: PERSONAL_RELATIVE_PATH,
+      };
+      panel.webview.postMessage(message);
+      log(`  saveResult を Webview に送信しました`);
+    } else {
+      log(`  silent モードのため saveResult は送信しません`);
+    }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
+    log(`  ERROR: handleSave 失敗 — ${err instanceof Error ? err.stack : String(err)}`);
     vscode.window.showErrorMessage(`設定の保存に失敗しました: ${errorMessage}`);
 
     const message: ExtensionMessage = {
@@ -185,6 +247,10 @@ async function handleSave(
       message: `保存エラー: ${errorMessage}`,
     };
     panel.webview.postMessage(message);
+    // silent モードでも保存失敗はエラーとして再スローし呼び出し元でハンドリングさせる
+    if (silent) {
+      throw err;
+    }
   }
 }
 
@@ -197,21 +263,25 @@ async function handleGenerate(
   workspaceUri: vscode.Uri,
   config: AgentConfig,
   personal: PersonalConfig,
-  extensionUri: vscode.Uri
+  extensionUri: vscode.Uri,
+  log: (msg: string) => void = () => undefined
 ): Promise<void> {
   try {
-    // まず設定を保存する
-    await handleSave(panel, workspaceUri, config, personal);
+    log(`  有効エージェント数: ${config.agents.filter((a) => a.enabled).length}`);
+    log(`  有効エージェント: ${config.agents.filter((a) => a.enabled).map((a) => a.role).join(', ')}`);
+
+    // まず設定を保存する（saveResult は送らない — generateResult で一括通知する）
+    log(`  handleSave(silent=true) を呼び出します`);
+    await handleSave(panel, workspaceUri, config, personal, true, log);
+    log(`  handleSave 完了`);
 
     // .claude/agents/ ディレクトリを作成（なければ）
+    log(`  ディレクトリ確保: ${AGENTS_DIR}`);
     await ensureDirectory(workspaceUri, AGENTS_DIR);
 
-    // テンプレートバインドして各エージェントのMDを生成する
-    // NOTE: 実際のテンプレートバインドはRust/Wasmが担うが、
-    //       Wasmをextension.tsから呼ぶのは複雑なため、
-    //       Node.jsネイティブのテンプレートエンジンを使う
-    //       （Wasmはwebview側でインタラクティブなプレビュー生成に使用）
-    const generatedFiles = await generateAgentMarkdownFiles(workspaceUri, config, personal, extensionUri);
+    log(`  generateAgentMarkdownFiles を開始します`);
+    const generatedFiles = await generateAgentMarkdownFiles(workspaceUri, config, personal, extensionUri, log);
+    log(`  generateAgentMarkdownFiles 完了: ${generatedFiles.join(', ')}`);
 
     const message: ExtensionMessage = {
       type: 'generateResult',
@@ -219,12 +289,14 @@ async function handleGenerate(
       generatedFiles,
     };
     panel.webview.postMessage(message);
+    log(`  generateResult(success=true) を Webview に送信しました`);
 
     vscode.window.showInformationMessage(
       `エージェント設定ファイルを生成しました（${generatedFiles.length}ファイル）`
     );
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
+    log(`  ERROR: handleGenerate 失敗 — ${err instanceof Error ? err.stack : String(err)}`);
     vscode.window.showErrorMessage(`ファイル生成に失敗しました: ${errorMessage}`);
 
     const message: ExtensionMessage = {
@@ -233,6 +305,7 @@ async function handleGenerate(
       error: errorMessage,
     };
     panel.webview.postMessage(message);
+    log(`  generateResult(success=false) を Webview に送信しました`);
   }
 }
 
@@ -329,7 +402,8 @@ async function generateAgentMarkdownFiles(
   workspaceUri: vscode.Uri,
   config: AgentConfig,
   personal: PersonalConfig,
-  extensionUri: vscode.Uri
+  extensionUri: vscode.Uri,
+  log: (msg: string) => void = () => undefined
 ): Promise<string[]> {
   const generatedFiles: string[] = [];
   const personalMap = new Map(personal.personalities.map((p) => [p.role, p]));
@@ -346,17 +420,22 @@ async function generateAgentMarkdownFiles(
       'templates',
       `${agent.role}.md`
     );
+    log(`    テンプレート読み込み: ${templateUri.fsPath}`);
     const templateBytes = await vscode.workspace.fs.readFile(templateUri);
     const template = Buffer.from(templateBytes).toString('utf-8');
+    log(`    テンプレート読み込み完了 (${template.length} 文字)`);
 
     // テンプレートに値をバインドする
     const agentPersonality = personalMap.get(agent.role);
     const rendered = bindTemplate(template, config, agent, agentPersonality ?? null);
+    log(`    バインド完了 (${rendered.length} 文字)`);
 
     // ファイルを書き出す
     const outputPath = `${AGENTS_DIR}/${agent.role}.md`;
     const outputUri = vscode.Uri.joinPath(workspaceUri, outputPath);
+    log(`    書き出し: ${outputUri.fsPath}`);
     await vscode.workspace.fs.writeFile(outputUri, Buffer.from(rendered, 'utf-8'));
+    log(`    書き出し完了: ${outputPath}`);
 
     generatedFiles.push(outputPath);
   }
@@ -475,11 +554,10 @@ function getWebviewContent(
   -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'none';
-    script-src 'nonce-${nonce}' ${webview.cspSource};
+    script-src 'nonce-${nonce}' 'wasm-unsafe-eval' ${webview.cspSource};
     style-src 'unsafe-inline' ${webview.cspSource};
     img-src data: ${webview.cspSource};
     font-src ${webview.cspSource};
-    wasm-src ${webview.cspSource};
   " />
   <title>AI Agent Config Generator</title>
   <link rel="stylesheet" href="${styleUri}" />
@@ -500,14 +578,13 @@ function getWebviewContent(
 
 /**
  * CSP用のnonceを生成する（128bit のランダム値をbase64エンコード）
+ * Node.js の crypto.randomBytes を使用（全バージョン対応）
+ * getRandomValues は Node.js 19+ でしか require('crypto') から使えないため使わない
  */
 function generateNonce(): string {
-  const array = new Uint8Array(16);
-  // Node.js の crypto モジュールを使用
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const crypto = require('crypto') as typeof import('crypto');
-  crypto.getRandomValues(array);
-  return Buffer.from(array).toString('base64');
+  return crypto.randomBytes(16).toString('base64');
 }
 
 /**
@@ -521,5 +598,33 @@ function getWorkspaceFolder(): vscode.WorkspaceFolder | undefined {
   }
   // TODO: マルチルートワークスペースでフォルダ選択ダイアログを出す
   return folders[0];
+}
+
+// ============================================================
+// ログユーティリティ
+// ============================================================
+
+/** HH:MM:SS.mmm 形式のタイムスタンプを返す */
+function ts(): string {
+  return new Date().toTimeString().slice(0, 12);
+}
+
+/**
+ * オブジェクトを安全に JSON 文字列化する（循環参照・巨大ペイロードを丸める）
+ * メッセージのペイロードログ出力用
+ */
+function safeStringify(obj: unknown, maxLen = 300): string {
+  try {
+    const str = JSON.stringify(obj, (_key, val) => {
+      // 配列・オブジェクトの要素数が多い場合は要約する
+      if (Array.isArray(val) && val.length > 5) {
+        return `[Array(${val.length})]`;
+      }
+      return val;
+    });
+    return str.length > maxLen ? str.slice(0, maxLen) + '...(省略)' : str;
+  } catch {
+    return String(obj);
+  }
 }
 

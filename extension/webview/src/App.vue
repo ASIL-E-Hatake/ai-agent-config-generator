@@ -104,24 +104,43 @@ function handleExtensionMessage(event: MessageEvent<ExtensionMessage>): void {
 // アクション
 // ============================================================
 
+/**
+ * Vue のリアクティブ Proxy を素の JS オブジェクトに変換する
+ * VSCode の postMessage は structured clone でシリアライズするため
+ * Proxy がそのまま渡ると DataCloneError になり送信が失敗する
+ */
+function toPlain<T>(val: T): T {
+  return JSON.parse(JSON.stringify(val)) as T;
+}
+
 /** 設定を保存する（MDは生成しない） */
 function handleSave(): void {
   isSaving.value = true;
-  vscode.postMessage({
-    type: 'save',
-    config: projectStore.config,
-    personal: personalStore.config,
-  });
+  try {
+    vscode.postMessage({
+      type: 'save',
+      config: toPlain(projectStore.config),
+      personal: toPlain(personalStore.config),
+    });
+  } catch (err) {
+    isSaving.value = false;
+    console.error('[App] handleSave postMessage 失敗:', err);
+  }
 }
 
 /** 設定を保存してMDファイルを生成する */
 function handleGenerate(): void {
   isGenerating.value = true;
-  vscode.postMessage({
-    type: 'generate',
-    config: projectStore.config,
-    personal: personalStore.config,
-  });
+  try {
+    vscode.postMessage({
+      type: 'generate',
+      config: toPlain(projectStore.config),
+      personal: toPlain(personalStore.config),
+    });
+  } catch (err) {
+    isGenerating.value = false;
+    console.error('[App] handleGenerate postMessage 失敗:', err);
+  }
 }
 
 /** ステータスメッセージを表示して3秒後に消す */
