@@ -1,0 +1,139 @@
+/**
+ * グローバルスタイルとデザイントークン
+ * VSCのダーク/ライトテーマに関わらず濃紺ベース＋ネオン系UIを維持する
+ */
+
+/* ============================================================
+   デザイントークン（CSS カスタムプロパティ）
+   ============================================================ */
+:root {
+  /* 背景色 */
+  --bg-primary: #0a0e1a;
+  --bg-secondary: #080c16;
+  --bg-card: #0d1526;
+  --bg-card-hover: #111d35;
+  --bg-input: #0a1120;
+  --bg-input-focus: #0d1830;
+
+  /* ネオンカラー */
+  --neon-cyan: #00f5ff;
+  --neon-purple: #bf5fff;
+  --neon-green: #39ff14;
+  --neon-pink: #ff2d78;
+  --neon-orange: #ff6b00;
+
+  /* ネオンのグロー効果 */
+  --glow-cyan: 0 0 8px rgba(0, 245, 255, 0.6), 0 0 20px rgba(0, 245, 255, 0.25);
+  --glow-purple: 0 0 8px rgba(191, 95, 255, 0.6), 0 0 20px rgba(191, 95, 255, 0.25);
+  --glow-green: 0 0 8px rgba(57, 255, 20, 0.6), 0 0 20px rgba(57, 255, 20, 0.25);
+  --glow-pink: 0 0 8px rgba(255, 45, 120, 0.6), 0 0 20px rgba(255, 45, 120, 0.25);
+
+  /* ボーダー */
+  --border-neon-cyan: 1px solid rgba(0, 245, 255, 0.35);
+  --border-neon-purple: 1px solid rgba(191, 95, 255, 0.35);
+  --border-neon-dim: 1px solid rgba(0, 245, 255, 0.15);
+
+  /* テキスト */
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #475569;
+  --text-neon-cyan: #00f5ff;
+  --text-neon-purple: #bf5fff;
+
+  /* アニメーション */
+  --transition-fast: 150ms ease;
+  --transition-normal: 250ms ease;
+
+  /* サイズ */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+}
+
+/* ============================================================
+   ベーススタイル
+   ============================================================ */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: 'Consolas', 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  /* スクロールバーのカスタマイズ */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 245, 255, 0.3) transparent;
+}
+
+#app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* カスタムスクロールバー（Webkit系） */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 245, 255, 0.3);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 245, 255, 0.5);
+}
+
+/* ============================================================
+   ユーティリティクラス
+   ============================================================ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+.text-neon-cyan { color: var(--neon-cyan); }
+.text-neon-purple { color: var(--neon-purple); }
+.text-muted { color: var(--text-muted); }
+
+/* グロー文字エフェクト */
+.glow-cyan {
+  color: var(--neon-cyan);
+  text-shadow: var(--glow-cyan);
+}
+.glow-purple {
+  color: var(--neon-purple);
+  text-shadow: var(--glow-purple);
+}
+
+/* フェードイン */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fade-in {
+  animation: fadeIn var(--transition-normal) ease both;
+}
+
+/* パルスグロー（アクティブ要素の強調） */
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: var(--glow-cyan); }
+  50% { box-shadow: 0 0 16px rgba(0, 245, 255, 0.8), 0 0 40px rgba(0, 245, 255, 0.4); }
+}

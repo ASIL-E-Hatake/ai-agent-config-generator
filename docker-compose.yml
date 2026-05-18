@@ -1,0 +1,45 @@
+services:
+  # Node.js開発コンテナ（拡張機能本体 + Vue.js Webviewのビルド）
+  node:
+    build:
+      context: ./docker/node
+      dockerfile: Dockerfile
+    container_name: ai-agent-config-node
+    volumes:
+      # ソース全体をマウント（hot-reload対応）
+      - .:/workspace
+      # node_modulesはコンテナ内に隔離（Windows/Mac のパスの差異を回避）
+      - node_modules_ext:/workspace/extension/node_modules
+      - node_modules_web:/workspace/extension/webview/node_modules
+    working_dir: /workspace
+    ports:
+      # Vite dev server
+      - "5173:5173"
+    environment:
+      - NODE_ENV=development
+    # コンテナを起動し続ける（exec で入って作業）
+    command: tail -f /dev/null
+    tty: true
+
+  # Rust/Wasm開発コンテナ（wasm-pack ビルド）
+  rust:
+    build:
+      context: ./docker/rust
+      dockerfile: Dockerfile
+    container_name: ai-agent-config-rust
+    volumes:
+      - .:/workspace
+      # Cargo キャッシュをボリュームで永続化（毎回フルビルドを防ぐ）
+      - cargo_registry:/usr/local/cargo/registry
+      - cargo_git:/usr/local/cargo/git
+      - target_cache:/workspace/wasm/target
+    working_dir: /workspace/wasm
+    command: tail -f /dev/null
+    tty: true
+
+volumes:
+  node_modules_ext:
+  node_modules_web:
+  cargo_registry:
+  cargo_git:
+  target_cache:

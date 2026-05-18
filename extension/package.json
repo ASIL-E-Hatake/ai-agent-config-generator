@@ -1,0 +1,54 @@
+{
+  "name": "ai-agent-config-generator",
+  "displayName": "AI Agent Config Generator",
+  "description": "Claude Code向けのマルチエージェント設定ファイルを生成するVSCode拡張機能",
+  "version": "0.1.0",
+  "publisher": "ai-agent-config",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "ai-agent-config.open",
+        "title": "AI Agent Config: 設定ファイルを生成",
+        "icon": "$(robot)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "ai-agent-config.open",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "ai-agent-config.open",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "npm run build:wasm && npm run build:webview && npm run compile",
+    "build:wasm": "echo 'Wasm build runs in Docker: docker compose exec rust wasm-pack build --target web --out-dir ../extension/webview/src/wasm/pkg'",
+    "build:webview": "cd webview && npm run build",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^6.0.0",
+    "@typescript-eslint/parser": "^6.0.0",
+    "eslint": "^8.0.0",
+    "typescript": "^5.3.0"
+  }
+}

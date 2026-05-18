@@ -1,0 +1,31 @@
+# 依存パッケージ
+node_modules/
+extension/node_modules/
+extension/webview/node_modules/
+
+# ビルド成果物
+extension/out/
+extension/webview/dist/
+wasm/target/
+wasm/pkg/
+extension/webview/src/wasm/pkg/
+
+# VSCode拡張機能パッケージ
+*.vsix
+
+# 環境設定ファイル
+.env
+.env.local
+.env.*.local
+
+# OS・エディタ生成ファイル
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# ログ
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
